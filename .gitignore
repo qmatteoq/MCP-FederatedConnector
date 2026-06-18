@@ -1,0 +1,54 @@
+# ---------------------------------------------------------------------------
+# Build output
+# ---------------------------------------------------------------------------
+bin/
+obj/
+out/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# ---------------------------------------------------------------------------
+# Secrets & sensitive configuration
+# ---------------------------------------------------------------------------
+# Local/environment-specific app settings (may hold connection strings, keys)
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+
+# Environment variable files
+.env
+.env.*
+*.env
+
+# Certificates / keys
+*.pfx
+*.p12
+*.key
+*.pem
+*.crt
+*.cer
+
+# ---------------------------------------------------------------------------
+# Captured HTTP requests/responses & test artifacts
+# These can contain session cookies, bearer tokens, or session IDs.
+# ---------------------------------------------------------------------------
+headers.txt
+init_headers.txt
+init_body.json
+*.headers.txt
+
+# ---------------------------------------------------------------------------
+# Logs
+# ---------------------------------------------------------------------------
+*.log
+out.log
+err.log
+
+# ---------------------------------------------------------------------------
+# OS / editor noise
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db

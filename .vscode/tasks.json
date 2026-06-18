@@ -1,0 +1,50 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "command": "dotnet",
+      "type": "process",
+      "args": [
+        "build",
+        "${workspaceFolder}/CustomerDataMcpServer.csproj",
+        "/property:GenerateFullPaths=true",
+        "/consoleloggerparameters:NoSummary"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      // Hosts the persistent "customerdatamcp" dev tunnel, then keeps it running so
+      // the debugger can attach. The public URL is stable across debug sessions.
+      //
+      // The hosting logic lives in host-tunnel.ps1. It works around two known
+      // devtunnel CLI bugs (microsoft/dev-tunnels #641 and #642) by always using the
+      // cluster-qualified tunnel ID and keeping the tunnel single-port.
+      "label": "host-dev-tunnel",
+      "type": "shell",
+      "dependsOn": "build",
+      "dependsOrder": "sequence",
+      "isBackground": true,
+      "command": "${workspaceFolder}/.vscode/host-tunnel.ps1",
+      "windows": {
+        "options": { "shell": { "executable": "pwsh.exe", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] } }
+      },
+      "options": { "shell": { "executable": "pwsh", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] } },
+      "problemMatcher": {
+        "pattern": [
+          { "regexp": ".", "file": 1, "location": 2, "message": 3 }
+        ],
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": ".*Hosting (port|tunnel).*",
+          "endsPattern": ".*(Connect via browser|Ready to accept connections).*"
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "devtunnel"
+      }
+    }
+  ]
+}

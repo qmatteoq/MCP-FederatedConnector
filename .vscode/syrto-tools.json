@@ -1,0 +1,2221 @@
+{
+  "tools": [
+    {
+      "name": "syrto_find_company",
+      "title": "Find Company",
+      "description": "Find a company by name or Italian tax ID (codice fiscale).\n\nALWAYS call this tool first before any other Syrto tool. Every other tool\nrequires a company_id which can ONLY be obtained from this tool's response.\nNever guess or construct a company_id — always resolve it here first.\n\nUse when:\n- The user mentions any company by name (e.g. \"look up Acme S.r.l.\" → query \"Acme\", \"find Ferrari\" → query \"Ferrari\")\n- The user provides a tax ID / codice fiscale (e.g. \"search 12345678901\")\n- You need a company_id to call any other syrto tool\n\nDo NOT use when:\n- You already have a valid company_id from a previous syrto_find_company call in this conversation\n- You have a LIST of tax IDs — use syrto_lookup_companies_by_tax_id instead\n  (resolves up to 20 tax IDs in one API call, far cheaper on rate limits)\n- The user is searching by business description (e.g. \"companies that make solar panels\") —\n  use syrto_search_companies with anagraphic_filters.semantic_search instead\n\nReturns:\n    JSON list of matching companies. Each item has:\n    - id (str): the company_id to pass to all other syrto tools\n    - legal_name (str): official registered name\n    - tax_id (str | null): Italian tax identifier\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "Company name or Italian tax ID / codice fiscale (e.g. '00159560366'). For names, pass ONLY the distinctive part — strip any legal form suffix (S.p.A., S.r.l., S.r.l.s., S.a.s., S.n.c., SpA, Srl, etc.) before calling. Example: user says 'Acme S.r.l.' → pass 'Acme'. Partial matches work.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Find Company",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_lookup_companies_by_tax_id",
+      "title": "Look Up Companies by Tax ID",
+      "description": "Look up to 20 tax IDs to company IDs in a single API call.\n\nUse instead of calling syrto_find_company N times when you already have a\nlist of tax IDs and need their company IDs to pass to other tools\n(e.g. syrto_compare_companies, syrto_get_company_analysis).\n\nAll tax IDs are looked up in one API call. Only unconsolidated (individual)\ncompany records are returned. Each query in the input list gets a\ncorresponding entry in the result with one of two statuses:\n- resolved: company found — use company.id\n- not_found: no company found for this tax ID\n\nIMPORTANT — after looking up, pass ALL resolved company IDs to\nsyrto_compare_companies in a single call. Do NOT loop\nsyrto_get_company_metrics or syrto_get_company_analysis once per company except if explicitly asked by the user.\n\nReturns:\n    JSON with a 'result' list in the same order as the input queries.\n    Each item has:\n    - query (str): the original input\n    - status (str): \"resolved\" or \"not_found\"\n    - company (object | null): has id, legal_name, eu_vat_number,\n      taxpayer_identification_number when resolved\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "queries": {
+            "description": "List of 1-20 tax IDs. Each ID is checked against both euVatNumber and taxpayerIdentificationNumber fields.",
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "queries"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Look Up Companies by Tax ID",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_compare_companies",
+      "title": "Compare Companies by Financial Metrics",
+      "description": "Compare specific financial metrics side-by-side across multiple companies.\n\nFetches the same metric slugs for all companies in a single API call —\nsignificantly faster than calling syrto_get_company_metrics once per company.\nUse this tool whenever the user wants to compare specific financial KPIs\nacross 2 or more companies (e.g. \"compare EBITDA and ROE for these 3 companies\").\n\nIMPORTANT — year is required. A comparison is only meaningful when all\ncompanies are evaluated against the same fiscal year.\nIf the user has not specified a year, ask them before calling this tool.\nDo NOT guess or assume a year.\n\nUse when:\n- The user wants to compare specific named metrics across 2+ companies\n- e.g. \"Compare ROE and EBITDA for Acme, Fiat, and Ferrari for 2024\"\n\nDo NOT use when:\n- The user wants a broad analysis of a single company — use syrto_get_company_analysis\n- The user wants sector-level statistics — use syrto_aggregate_companies\n- The user hasn't identified companies yet — use syrto_find_company first\n\nReturns:\n    JSON with:\n    - companies: per-company results in the same order as company_ids,\n      each with company_id, legal_name, and per-year data.\n      Each year contains: year, size, employee_count, and metrics\n      (list of name, value, better_when per requested slug).\n      years=[] means no data was found for the requested year.\n    - missing_company_ids: valid IDs that returned no data from the\n      API (e.g. company exists but has no financial overview).\n      Invalid or malformed IDs raise an error instead.\n      Always mention missing IDs to the user.\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_ids": {
+            "description": "Company IDs from syrto_find_company or syrto_lookup_companies_by_tax_id (2-20). Never guess or construct these values.",
+            "items": {
+              "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          },
+          "metric_slugs": {
+            "description": "Metric slugs to compare (1-10). Do NOT guess — wrong slugs silently return no data. Only use slugs from syrto_search_metric_definitions or syrto_list_available_metrics. Radar positioning slugs (radar_efficiency, radar_size) are also supported.",
+            "items": {
+              "description": "Metric syrto_code slug (e.g. 'ebitda', 'roe'). Use syrto_search_metric_definitions to find valid slugs.",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "year": {
+            "description": "Fiscal year. REQUIRED — ask the user before calling this tool if they have not specified one. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+            "examples": [
+              2024
+            ],
+            "maximum": 2029,
+            "minimum": 2015,
+            "type": "integer"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_ids",
+          "metric_slugs",
+          "year"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Compare Companies by Financial Metrics",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_search_companies",
+      "title": "Search Companies",
+      "description": "Search Italian companies by sector, location, description, and financial filters.\n\nUse this tool to find companies matching structured criteria. Unlike syrto_find_company\n(which searches by name or tax ID), this tool filters by business characteristics.\n\nIf you need the total number of matching companies, use syrto_aggregate_companies instead —\nthis tool only returns paginated results with a has_next_page indicator.\n\nAt least one filter parameter must be provided.\n\nReturns:\n    JSON with paginated results:\n    - has_next_page (bool): true if more results exist beyond this page\n    - end_cursor (str | null): pass this as `after` to fetch the next page\n    - items (list): matching companies, each with:\n      - id (str): the company_id to pass to all other syrto tools\n      - legal_name (str): official registered name\n      - tax_id (str | null): Italian tax identifier\n      - short_description (str, only with semantic_search): company activity summary\n      - match_score (float, only with semantic_search): relevance score (higher = better match)\n      - metrics (list, only with metric_filters or sort_by metric): actual metric values\n        for the requested year, each with name, value, and better_when\n\nIMPORTANT: Never display internal identifiers (slug, syrto_code) to users.\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "anagraphic_filters": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Company anagraphic filters: sector, location, description, age, ownership/officer age, and target market.",
+                "properties": {
+                  "nace": {
+                    "anyOf": [
+                      {
+                        "maxLength": 10,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "EU NACE code. Auto-detects level: section letter (A-U), division (2 digits, e.g. '10'), group (e.g. '10.1'), class (e.g. '10.11')."
+                  },
+                  "nuts": {
+                    "anyOf": [
+                      {
+                        "maxLength": 5,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "EU NUTS region code. Auto-detects level: level 1 (3 chars, e.g. 'ITH'), level 2 (4 chars, e.g. 'ITH3'), level 3 (5 chars, e.g. 'ITH35')."
+                  },
+                  "country_code": {
+                    "anyOf": [
+                      {
+                        "maxLength": 3,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "ISO 3166-1 alpha-2 country code (e.g. 'IT', 'DE'). Can combine with nuts."
+                  },
+                  "semantic_search": {
+                    "anyOf": [
+                      {
+                        "maxLength": 500,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Search company descriptions by business activity keywords. Scope: products, services, industry focus. NOT for company name, financials, ownership, or legal form — use dedicated filters or other tools for those. Reformulate queries to extract only business-activity keywords."
+                  },
+                  "age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Company age filter with min/max in years (e.g. {\"min\": 5, \"max\": 20})."
+                  },
+                  "shareholder_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of shareholders. Min/max inclusive (e.g. {\"min\": 50, \"max\": 70})."
+                  },
+                  "beneficial_owner_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of beneficial owners. Min/max inclusive (e.g. {\"min\": 40, \"max\": 65})."
+                  },
+                  "executive_officer_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of executive officers (CEO, managing directors). Min/max inclusive (e.g. {\"min\": 45, \"max\": 65})."
+                  },
+                  "representation_and_authority_officer_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of officers with representation and signing authority. Min/max inclusive (e.g. {\"min\": 45, \"max\": 70})."
+                  },
+                  "target_market": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "B2C",
+                          "B2B",
+                          "B2G",
+                          "B2B2C",
+                          "B2B2G",
+                          "C2C",
+                          "C2B",
+                          "G2C",
+                          "G2B"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target market: B2B, B2C, B2G, B2B2C, B2B2G, C2C, C2B, G2C, or G2B."
+                  },
+                  "match_cutoff": {
+                    "anyOf": [
+                      {
+                        "maximum": 1.0,
+                        "minimum": 0.0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Minimum semantic similarity score (0.0-1.0) for semantic_search. Default 0.7. Higher = fewer, more relevant matches."
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Company profile filters (sector, location, description, company age, shareholder/beneficial-owner/officer average age, target market). All fields optional. See AnagraphicFilters schema for details."
+          },
+          "year": {
+            "anyOf": [
+              {
+                "description": "Fiscal year. Required when filtering by size, metric_filters, employees, or sorting by metric. The most recent year with data is typically 2024.",
+                "examples": [
+                  2024
+                ],
+                "maximum": 2029,
+                "minimum": 2015,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "size": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "XS",
+                    "S",
+                    "M",
+                    "L"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Company size filter: 'XS', 'S', 'M', 'L'. Requires year."
+          },
+          "metric_filters": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "description": "A single metric filter: slug + min/max range.",
+                  "properties": {
+                    "slug": {
+                      "description": "Metric syrto_code from syrto_search_metric_definitions.",
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "min": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Minimum value (>=)."
+                    },
+                    "max": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Maximum value (<=)."
+                    }
+                  },
+                  "required": [
+                    "slug"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Metric value filters (max 10). Each has slug, min, max. Requires year. Use syrto_search_metric_definitions for valid slugs. Values use the API's native scale: the API never multiplies by 100, so both ratio and percentage metrics are stored unmultiplied — pass min/max in the same form (e.g. min=0.1 for 'ebit margin >= 10%', min=1.2 for 'ROI >= 120%'). Values can be negative or exceed 1 (e.g. a 120% ROI is 1.2, a -15% margin is -0.15)."
+          },
+          "employees": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Integer range filter with min and/or max bounds.",
+                "properties": {
+                  "min": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Minimum value (inclusive)."
+                  },
+                  "max": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Maximum value (inclusive)."
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Employee count filter with min/max. Requires year."
+          },
+          "radar": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Filter companies by their position on the Syrto radar plane.\n\nBoth axes are proprietary Syrto synthetic indices that distil, on a\nsingle 0-100 scale, how good a company is overall (`efficiency`) and how\nbig it is overall (`size`). The same score means the same thing in every\nindustry. This filter selects companies whose radar point satisfies any\ncombination of:\n\n- `size` — an inclusive range on the size axis (x, 0-100).\n- `efficiency` — an inclusive range on the efficiency axis (y, 0-100).\n- `polygon` — an arbitrary polygon over the (size, efficiency) plane.\n\nAll set fields AND together. Use axis ranges for axis-aligned regions\n(rectangles or strips); use the polygon for arbitrary shapes.\n\nWhen to use it:\n    - Target a specific radar quadrant — e.g. \"mid-size, high-efficiency\"\n      via `size=RadarRange(min=40, max=70)` and `efficiency=RadarRange(min=70)`.\n    - Lasso non-rectangular regions (triangles, L-shapes, concave) via `polygon`.\n    - Aggregate market-segment analysis on a radar region.\n\nDon't use it:\n    - To filter by a single financial metric — use `metric_filters`.\n    - To filter by a spider-graph theme — radar and spider are distinct.\n\nComposes with all other filters via AND. Requires `year` (the radar is\nevaluated per fiscal year).",
+                "properties": {
+                  "size": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Inclusive range on a radar axis (0-100).",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive lower bound (0-100)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive upper bound (0-100)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Inclusive range on the radar size score (0-100, horizontal axis): a proprietary Syrto synthetic index summarising how big a company is overall on a single 0-100 scale. The same score means the same thing in every industry. Distinct from the top-level `size` parameter (company-size band 'XS'..'L') and from employee count."
+                  },
+                  "efficiency": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Inclusive range on a radar axis (0-100).",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive lower bound (0-100)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive upper bound (0-100)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Inclusive range on the radar efficiency score (0-100, vertical axis): a proprietary Syrto synthetic index summarising how good a company is overall on a single 0-100 scale. The same score means the same thing in every industry. Higher = better."
+                  },
+                  "polygon": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Polygon over the Syrto radar plane — selects companies whose overall\npositioning falls inside an arbitrary region of the size / efficiency\nlandscape.\n\nWhat it does:\n    Each company has a single radar point — a (size, efficiency)\n    coordinate on a 0-100 plane. Both axes are proprietary Syrto synthetic\n    indices that distil, on a single 0-100 scale, how good a company is\n    overall (`efficiency`) and how big it is overall (`size`). The same\n    score means the same thing in every industry. This filter keeps only\n    the companies whose radar point falls inside the polygon you draw,\n    composing with all other filters (sector, location, metric ranges,\n    etc.) via AND.\n\nWhen to use it:\n    - To target a specific quadrant or region — e.g. \"high-efficiency,\n      mid-size companies\" (a rectangle in the upper-middle band) or\n      \"underperformers regardless of size\" (a horizontal strip on the\n      low-efficiency end).\n    - To carve out non-rectangular regions that simple size / efficiency\n      range filters can't express (triangles, L-shapes, concave shapes).\n    - For aggregate market-segment analysis: \"average revenue of\n      companies in the top-right radar region of sector C\".\n\nDon't use it:\n    - To filter by a single specific metric — use `metric_filters`.\n    - To filter by a specific spider-graph theme — radar and spider are\n      different visualisations; this filter is radar only.\n\nGeometry:\n    Size is the horizontal axis (x) and efficiency is the vertical axis\n    (y); both range 0-100. The polygon may be given open or closed\n    (last vertex == first), and the vertex order may be clockwise or\n    counter-clockwise — the API auto-handles all these forms.",
+                        "properties": {
+                          "vertices": {
+                            "description": "Polygon vertices.",
+                            "items": {
+                              "additionalProperties": false,
+                              "description": "A single vertex of a radar polygon, in 0-100 score space.\n\nField order mirrors the (x, y) axis convention: `size` is the horizontal\naxis, `efficiency` is the vertical axis.",
+                              "properties": {
+                                "size": {
+                                  "description": "Radar size score (0-100, horizontal axis).",
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                "efficiency": {
+                                  "description": "Radar efficiency score (0-100, vertical axis).",
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "size",
+                                "efficiency"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 64,
+                            "minItems": 3,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "vertices"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Arbitrary polygon over the (size, efficiency) plane."
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Filter by Syrto radar position. Combine inclusive ranges on the size / efficiency axes (each 0-100) and/or an arbitrary polygon. See RadarFilter schema for what/when. Requires year."
+          },
+          "consolidated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Filter for consolidated (True) or non-consolidated (False, default) financial statements."
+          },
+          "sort_by": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Sort configuration for search results.",
+                "properties": {
+                  "field": {
+                    "default": "match_score",
+                    "description": "'match_score' (default, only meaningful with semantic_search) or 'metric' (sort by a financial metric value).",
+                    "enum": [
+                      "match_score",
+                      "metric"
+                    ],
+                    "type": "string"
+                  },
+                  "metric_slug": {
+                    "anyOf": [
+                      {
+                        "maxLength": 100,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Metric slug when field='metric'. Use syrto_search_metric_definitions to find valid slugs."
+                  },
+                  "direction": {
+                    "default": "desc",
+                    "description": "Sort direction: 'desc' (default) or 'asc'.",
+                    "enum": [
+                      "asc",
+                      "desc"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Sort config. Omit for default (match_score desc). See SortBy schema for options."
+          },
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Pagination cursor. Pass end_cursor from a previous response to fetch the next page of 25 results."
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Search Companies",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_aggregate_companies",
+      "title": "Aggregate Company Statistics",
+      "description": "Get aggregated financial statistics (count, average, median, min, max) for companies matching filters.\n\nUse this tool to understand market segments — e.g. \"average revenue of medium manufacturing\ncompanies in Veneto\" or \"how many companies in sector C have more than 50 employees\".\n\nReturns statistical summaries, not individual company data. Use syrto_search_companies to\nfind specific companies.\n\nReturns:\n    JSON with aggregated statistics per year including:\n    - company_count: number of matching companies\n    - employee_stats: count/average/median/min/max of employee counts\n    - metric_stats: count/average/median/min/max for each requested metric\n    - radar: average and median Syrto efficiency and size scores (0-100)\n\nIMPORTANT: Never display internal identifiers (slug, syrto_code) to users.\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "year": {
+            "description": "Fiscal year. REQUIRED — ask the user before calling this tool if they have not specified one. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+            "examples": [
+              2024
+            ],
+            "maximum": 2029,
+            "minimum": 2015,
+            "type": "integer"
+          },
+          "aggregate_metric_slugs": {
+            "description": "Metric slugs to compute statistics for (1-10). Example: ['revenues_from_sales_and_services', 'ebitda']. Use syrto_search_metric_definitions to find valid slugs.",
+            "items": {
+              "description": "Metric syrto_code slug (e.g. 'ebitda', 'roe'). Use syrto_search_metric_definitions to find valid slugs.",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "anagraphic_filters": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Company anagraphic filters: sector, location, description, age, ownership/officer age, and target market.",
+                "properties": {
+                  "nace": {
+                    "anyOf": [
+                      {
+                        "maxLength": 10,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "EU NACE code. Auto-detects level: section letter (A-U), division (2 digits, e.g. '10'), group (e.g. '10.1'), class (e.g. '10.11')."
+                  },
+                  "nuts": {
+                    "anyOf": [
+                      {
+                        "maxLength": 5,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "EU NUTS region code. Auto-detects level: level 1 (3 chars, e.g. 'ITH'), level 2 (4 chars, e.g. 'ITH3'), level 3 (5 chars, e.g. 'ITH35')."
+                  },
+                  "country_code": {
+                    "anyOf": [
+                      {
+                        "maxLength": 3,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "ISO 3166-1 alpha-2 country code (e.g. 'IT', 'DE'). Can combine with nuts."
+                  },
+                  "semantic_search": {
+                    "anyOf": [
+                      {
+                        "maxLength": 500,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Search company descriptions by business activity keywords. Scope: products, services, industry focus. NOT for company name, financials, ownership, or legal form — use dedicated filters or other tools for those. Reformulate queries to extract only business-activity keywords."
+                  },
+                  "age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Company age filter with min/max in years (e.g. {\"min\": 5, \"max\": 20})."
+                  },
+                  "shareholder_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of shareholders. Min/max inclusive (e.g. {\"min\": 50, \"max\": 70})."
+                  },
+                  "beneficial_owner_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of beneficial owners. Min/max inclusive (e.g. {\"min\": 40, \"max\": 65})."
+                  },
+                  "executive_officer_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of executive officers (CEO, managing directors). Min/max inclusive (e.g. {\"min\": 45, \"max\": 65})."
+                  },
+                  "representation_and_authority_officer_age": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Integer range filter with min and/or max bounds.",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Minimum value (inclusive)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Maximum value (inclusive)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Average age (years) of officers with representation and signing authority. Min/max inclusive (e.g. {\"min\": 45, \"max\": 70})."
+                  },
+                  "target_market": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "B2C",
+                          "B2B",
+                          "B2G",
+                          "B2B2C",
+                          "B2B2G",
+                          "C2C",
+                          "C2B",
+                          "G2C",
+                          "G2B"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target market: B2B, B2C, B2G, B2B2C, B2B2G, C2C, C2B, G2C, or G2B."
+                  },
+                  "match_cutoff": {
+                    "anyOf": [
+                      {
+                        "maximum": 1.0,
+                        "minimum": 0.0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Minimum semantic similarity score (0.0-1.0) for semantic_search. Default 0.7. Higher = fewer, more relevant matches."
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Company profile filters (sector, location, description, company age, shareholder/beneficial-owner/officer average age, target market). All fields optional. See AnagraphicFilters schema for details."
+          },
+          "size": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "XS",
+                    "S",
+                    "M",
+                    "L"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Company size filter: 'XS', 'S', 'M', 'L'. Requires year."
+          },
+          "metric_filters": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "description": "A single metric filter: slug + min/max range.",
+                  "properties": {
+                    "slug": {
+                      "description": "Metric syrto_code from syrto_search_metric_definitions.",
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "min": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Minimum value (>=)."
+                    },
+                    "max": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Maximum value (<=)."
+                    }
+                  },
+                  "required": [
+                    "slug"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Metric value filters (max 10). Each has slug, min, max. Requires year. Use syrto_search_metric_definitions for valid slugs. Values use the API's native scale: the API never multiplies by 100, so both ratio and percentage metrics are stored unmultiplied — pass min/max in the same form (e.g. min=0.1 for 'ebit margin >= 10%', min=1.2 for 'ROI >= 120%'). Values can be negative or exceed 1 (e.g. a 120% ROI is 1.2, a -15% margin is -0.15)."
+          },
+          "employees": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Integer range filter with min and/or max bounds.",
+                "properties": {
+                  "min": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Minimum value (inclusive)."
+                  },
+                  "max": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Maximum value (inclusive)."
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Employee count filter with min/max. Requires year."
+          },
+          "radar": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "Filter companies by their position on the Syrto radar plane.\n\nBoth axes are proprietary Syrto synthetic indices that distil, on a\nsingle 0-100 scale, how good a company is overall (`efficiency`) and how\nbig it is overall (`size`). The same score means the same thing in every\nindustry. This filter selects companies whose radar point satisfies any\ncombination of:\n\n- `size` — an inclusive range on the size axis (x, 0-100).\n- `efficiency` — an inclusive range on the efficiency axis (y, 0-100).\n- `polygon` — an arbitrary polygon over the (size, efficiency) plane.\n\nAll set fields AND together. Use axis ranges for axis-aligned regions\n(rectangles or strips); use the polygon for arbitrary shapes.\n\nWhen to use it:\n    - Target a specific radar quadrant — e.g. \"mid-size, high-efficiency\"\n      via `size=RadarRange(min=40, max=70)` and `efficiency=RadarRange(min=70)`.\n    - Lasso non-rectangular regions (triangles, L-shapes, concave) via `polygon`.\n    - Aggregate market-segment analysis on a radar region.\n\nDon't use it:\n    - To filter by a single financial metric — use `metric_filters`.\n    - To filter by a spider-graph theme — radar and spider are distinct.\n\nComposes with all other filters via AND. Requires `year` (the radar is\nevaluated per fiscal year).",
+                "properties": {
+                  "size": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Inclusive range on a radar axis (0-100).",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive lower bound (0-100)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive upper bound (0-100)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Inclusive range on the radar size score (0-100, horizontal axis): a proprietary Syrto synthetic index summarising how big a company is overall on a single 0-100 scale. The same score means the same thing in every industry. Distinct from the top-level `size` parameter (company-size band 'XS'..'L') and from employee count."
+                  },
+                  "efficiency": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Inclusive range on a radar axis (0-100).",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive lower bound (0-100)."
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "maximum": 100,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Inclusive upper bound (0-100)."
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Inclusive range on the radar efficiency score (0-100, vertical axis): a proprietary Syrto synthetic index summarising how good a company is overall on a single 0-100 scale. The same score means the same thing in every industry. Higher = better."
+                  },
+                  "polygon": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "Polygon over the Syrto radar plane — selects companies whose overall\npositioning falls inside an arbitrary region of the size / efficiency\nlandscape.\n\nWhat it does:\n    Each company has a single radar point — a (size, efficiency)\n    coordinate on a 0-100 plane. Both axes are proprietary Syrto synthetic\n    indices that distil, on a single 0-100 scale, how good a company is\n    overall (`efficiency`) and how big it is overall (`size`). The same\n    score means the same thing in every industry. This filter keeps only\n    the companies whose radar point falls inside the polygon you draw,\n    composing with all other filters (sector, location, metric ranges,\n    etc.) via AND.\n\nWhen to use it:\n    - To target a specific quadrant or region — e.g. \"high-efficiency,\n      mid-size companies\" (a rectangle in the upper-middle band) or\n      \"underperformers regardless of size\" (a horizontal strip on the\n      low-efficiency end).\n    - To carve out non-rectangular regions that simple size / efficiency\n      range filters can't express (triangles, L-shapes, concave shapes).\n    - For aggregate market-segment analysis: \"average revenue of\n      companies in the top-right radar region of sector C\".\n\nDon't use it:\n    - To filter by a single specific metric — use `metric_filters`.\n    - To filter by a specific spider-graph theme — radar and spider are\n      different visualisations; this filter is radar only.\n\nGeometry:\n    Size is the horizontal axis (x) and efficiency is the vertical axis\n    (y); both range 0-100. The polygon may be given open or closed\n    (last vertex == first), and the vertex order may be clockwise or\n    counter-clockwise — the API auto-handles all these forms.",
+                        "properties": {
+                          "vertices": {
+                            "description": "Polygon vertices.",
+                            "items": {
+                              "additionalProperties": false,
+                              "description": "A single vertex of a radar polygon, in 0-100 score space.\n\nField order mirrors the (x, y) axis convention: `size` is the horizontal\naxis, `efficiency` is the vertical axis.",
+                              "properties": {
+                                "size": {
+                                  "description": "Radar size score (0-100, horizontal axis).",
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                "efficiency": {
+                                  "description": "Radar efficiency score (0-100, vertical axis).",
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "size",
+                                "efficiency"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 64,
+                            "minItems": 3,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "vertices"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Arbitrary polygon over the (size, efficiency) plane."
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Aggregate over companies whose radar position satisfies axis ranges and/or an arbitrary polygon. See RadarFilter schema for what/when."
+          },
+          "consolidated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Filter for consolidated (True) or non-consolidated (False, default) financial statements."
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "year",
+          "aggregate_metric_slugs"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Aggregate Company Statistics",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_get_company_anagraphic",
+      "title": "Get Company Anagraphic Overview",
+      "description": "Get a company's anagraphic profile: legal name, sector, activity, region, website, and employee count.\n\nThis is a NON-FINANCIAL tool. It returns only descriptive/anagraphic data about the company\nidentity and classification. It does NOT return any financial metrics, scores, or performance data.\n\nUse when:\n- The user explicitly asks \"what does this company do?\", \"where is X based?\", \"what sector is X in?\"\n- You need the company's industry classification (ATECO/EU NACE), location, or size category\n\nDo NOT use when:\n- The user asks to \"analyse\" a company — use syrto_get_company_metrics instead\n- The user asks for any financial data, metrics, revenues, scores, or performance\n- You think this tool might return financial figures — it does not, ever\n\nReturns:\n    JSON with:\n    - company_name (str): official legal name\n    - ateco_section / ateco_division / ateco_group / ateco_class (str): EU NACE sector codes\n    - activity_overview (str): short description of the company's business\n    - target_markets (list[str]): geographic markets\n    - region / city / country_code (str): location\n    - website_url (str): company website\n    - size_classification (str): EU SME category (e.g. \"MEDIUM\", \"LARGE\")\n    - employee_count (float): most recent headcount from annual filings\n    - founding_year (int): year the company was founded\n    - incorporation_date (str): formal incorporation date\n    - activity_start_date (str): date business activity began\n    - tax_id (str): taxpayer identification number (codice fiscale)\n    - vat_number (str): EU VAT number\n    - contact_emails (list): email + tags (e.g. SUPPORT, INFO)\n    - contact_phones (list): phone + tags\n    - social_media_profiles (list): platform + url (e.g. LINKEDIN, FACEBOOK)\n    - headcount_employees / headcount_contractors: value + updated_at\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "description": "Fiscal year. ONLY provide when the user explicitly states a year. When omitted, the most recent available year is returned automatically. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+                "examples": [
+                  2024
+                ],
+                "maximum": 2029,
+                "minimum": 2015,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Get Company Anagraphic Overview",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_get_company_structure",
+      "title": "Get Company Ownership Structure",
+      "description": "Get the ownership and organisational structure of a company.\n\nReturns officers, shareholders, beneficial owners, subsidiaries, legal\nentity type (e.g. S.p.A., S.r.l.), controlling entity category, and\nwhether the company is listed or foreign-owned.\n\nUse when:\n- The user asks who owns the company, who controls it, or about\n  its ownership structure\n- The user asks about officers, management, board members, or executives\n- The user asks about subsidiaries or group structure\n- The user asks if the company is publicly listed or foreign-owned\n- The user asks for the company's full anagraphic data, call this tool along with syrto_get_company_anagraphic\n- e.g. \"Who are the shareholders of ENI?\", \"Who is the CEO of FIAT?\",\n  \"What subsidiaries does Ferrero have?\", \"Is this company family-owned?\"\n\nDo NOT use when:\n- The user asks for financial metrics or performance data — use\n  syrto_get_company_metrics instead\n- The user asks for the company's sector or address — use\n  syrto_get_company_anagraphic instead\n\nNote: Results are capped to avoid unbounded pagination — officers,\nsubsidiaries, linked_companies, and companies_with_shared_officers to 15;\nshareholders and beneficial_owners to 10.\nShare percentages may be null if not publicly disclosed.\n\nReturns:\n    JSON with:\n    - company_name (str): official legal name\n    - legal_entity_type (str | null): e.g. \"S.p.A.\", \"S.r.l.\"\n    - controlling_entity_category (str | null): e.g. \"FAMILY\",\n      \"INDUSTRIAL_GROUP\", \"FINANCIALLY_OWNED_GROUP\"\n    - is_quoted (bool | null): listed on a stock exchange\n    - is_foreign_owned (bool | null): majority foreign-owned\n    - officers (list): name (str | null), role_category, role, age (int | null, persons only) (up to 15)\n    - shareholders (list): name (str | null), share_percent, age (int | null, persons only) (up to 10)\n    - beneficial_owners (list): name (str | null), share_percent, age (int | null, persons only) (up to 10)\n    - subsidiaries (list): name (str | null), share_percent (up to 15)\n    - linked_companies (list): id, name — companies controlled by the same parent (>=51% ownership) (up to 15)\n    - companies_with_shared_officers (list): id, name — companies sharing at least one officer (up to 15)\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Get Company Ownership Structure",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_get_company_analysis",
+      "title": "Get Company Financial Analysis",
+      "description": "Comprehensive financial analysis grouped by Syrto category (single call).\n\nALWAYS call this tool first for any financial analysis request. Do NOT call\nsyrto_get_company_metrics, syrto_list_available_metrics, or\nsyrto_search_metric_definitions as a first step — this tool already fetches\neverything needed in one call with no slug selection required.\n\nCovers revenue (revenues from sales and services), value of production,\nnet income (profit for the year), EBITDA, EBIT, ROE, ROA, ROI, ROIC,\nrevenue growth, working capital, cash conversion cycle, current ratio,\nnet financial position, debt/EBITDA, financial leverage, asset composition,\ncapex intensity, and more — all pre-grouped and returned in a single API call.\n\nUse when:\n- The user asks \"How is [company] doing?\" or \"Analyse [company] financially\"\n  or \"Do an analysis on [company]\"\n- The user asks for a financial health overview or performance assessment\n- The user asks about profitability, liquidity, solvency, or financial structure\n- e.g. \"Give me a financial analysis of Acme\", \"How is Acme performing?\",\n  \"What's Acme's financial situation?\", \"What are Acme's margins / returns?\"\n\nDo NOT use when:\n- The user asks for specific metrics confirmed to be outside the 4 categories\n  (e.g. free cash flow, days payable outstanding) — use syrto_get_company_metrics\n- The user asks about spider graph themes — use syrto_get_spider_data\n- The user asks for a qualitative profile only — use syrto_get_company_anagraphic\n\nTypical workflow:\n1. syrto_find_company → company_id\n2. syrto_get_company_analysis → full categorized metrics + radar scores\n3. (Optional) syrto_get_spider_data if user wants a thematic deep-dive\n4. (Optional) syrto_get_company_metrics only for specific metrics the user\n   asks about that are not in the 4 Syrto categories\n\nThe 4 categories and what they cover:\n- profitability: revenue, value of production, net income (profit for the year),\n  margins (EBITDA, EBIT), returns (ROE, ROA, ROI), revenue growth\n- liquidity: working capital, cash conversion cycle, short-term buffers\n- solvency: debt load, coverage ratios, leverage, financial sustainability\n- structure: asset composition, capital structure, capex intensity\n\nReturns:\n    JSON with company_name, available_years (all years on record — always mention\n    these to the user so they know what other years they can request), and per-year\n    data. Each year contains:\n    - year (int): fiscal year\n    - size (str): EU SME classification\n    - employee_count (float | null): headcount\n    - radar.efficiency / radar.size (float 0–100): overall positioning scores\n    - radar.trajectory_distance / trajectory_angle: year-on-year movement\n    - radar.explanation: which categories drive efficiency/size position\n    - categories (list): profitability, liquidity, solvency, structure, each with:\n      - name (str): human-readable category name — always show this to users\n      - metrics (list): each item has name, value, better_when,\n        and market_value (float | null, only when include_market_data=True)\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "description": "Fiscal year. ONLY provide when the user explicitly states a year. When omitted, the most recent available year is returned automatically. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+                "examples": [
+                  2024
+                ],
+                "maximum": 2029,
+                "minimum": 2015,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "include_prior_year": {
+            "default": true,
+            "description": "When True (default), returns the most recent year plus the prior year for trend context. When False, returns only the most recent year. Ignored when year is provided.",
+            "type": "boolean"
+          },
+          "include_market_data": {
+            "default": false,
+            "description": "If True, includes market_value (sector benchmark) for each metric. Default False to keep response compact. Set True only when the user asks to compare against the market or sector benchmark.",
+            "type": "boolean"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Get Company Financial Analysis",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_get_company_metrics",
+      "title": "Get Company Financial Metrics",
+      "description": "Get specific financial metric values for a company by slug (up to 5 years).\n\nUse this tool when the user explicitly names one or more specific metrics they\nwant — it fetches exactly the slugs you pass, from any category. When the user\nasks for a broad analysis (\"how is X doing?\") without naming specific metrics,\nuse syrto_get_company_analysis instead (no slug selection needed, pre-grouped).\n\nIMPORTANT — do NOT guess or invent slugs. Wrong slugs silently return no\ndata with no error. Only use slugs from the examples below or retrieved via\nsyrto_search_metric_definitions. If unsure, call syrto_search_metric_definitions\nfirst (e.g. syrto_search_metric_definitions(\"free cash flow\")) to confirm the\nexact slug before calling this tool.\n\nCommon slug groups:\n- Revenue / top-line: revenues_from_sales_and_services, value_of_production,\n  profit, added_value\n- Cash flow: operating_cash_flow, free_cash_flow, unlevered_free_cash_flow\n- Returns: roe, roa, roi, roic\n- Working capital detail: net_working_capital, current_ratio,\n  days_sales_outstanding, days_payable_outstanding\n- Debt detail: net_financial_position, debt_ebitda_ratio, financial_leverage\n\nFor company comparisons, pass the SAME set of slugs for each company.\n\nUse when:\n- The user explicitly names specific metrics (e.g. \"show me ROE and free cash flow\")\n- You want to drill into a specific metric after a broad syrto_get_company_analysis\n- e.g. \"What is Acme's free cash flow?\"\n\nDo NOT use when:\n- You have 2+ companies and want the same metrics for each — use\n  syrto_compare_companies (one API call for all, never loop this tool)\n- The user asks for a general analysis without naming metrics — use\n  syrto_get_company_analysis (no slug selection needed, covers all key metrics)\n- The user only asks about spider graph themes — use syrto_get_spider_data\n- The user only wants a qualitative profile — use syrto_get_company_anagraphic\n\nReturns:\n    JSON with company_name, available_years (all years on record — always mention\n    these to the user so they know what other years they can request), and per-year\n    data. Each year contains:\n    - year (int): fiscal year\n    - size (str): EU SME classification\n    - employee_count (float | null): headcount\n    - metrics (list): each item has name, slug, value, better_when,\n      and market_value (float | null, only when include_market_data=True)\n    - radar.efficiency / radar.size (float 0–100): Syrto Radar positioning scores\n      NOTE: the Syrto \"Radar\" is a 2-axis Size × Efficiency chart (x × y) — NOT what is\n      commonly called a \"radar chart\" (multi-axis). For multi-axis thematic charts\n      use syrto_get_spider_data.\n    - radar.trajectory_distance / trajectory_angle: year-on-year movement\n    Note: radar.explanation is not included — use syrto_get_company_analysis\n    if you need to see which categories drive the radar scores.\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "metric_slugs": {
+            "anyOf": [
+              {
+                "description": "Metric slugs to retrieve (e.g. ['ebitda', 'roe', 'net_working_capital']). If omitted, returns all available metrics. Do NOT guess slugs — wrong slugs silently return no data.",
+                "items": {
+                  "description": "Metric syrto_code slug (e.g. 'ebitda', 'roe'). Use syrto_search_metric_definitions to find valid slugs.",
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "year": {
+            "anyOf": [
+              {
+                "description": "Fiscal year. ONLY provide when the user explicitly states a year. When omitted, the most recent available year is returned automatically. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+                "examples": [
+                  2024
+                ],
+                "maximum": 2029,
+                "minimum": 2015,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "last_n_years": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 1,
+            "description": "Number of most recent years to return (default 1). Also accepted as 'years' or 'max_years'. Use default unless the user asks for trend/historical data. Pass None for all available years. Ignored when year is provided."
+          },
+          "include_market_data": {
+            "default": false,
+            "description": "If True, includes market_value (sector benchmark) for each metric. Default False to keep response compact. Set True only when the user asks to compare against the market or sector benchmark.",
+            "type": "boolean"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Get Company Financial Metrics",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_get_spider_data",
+      "title": "Get Spider Data",
+      "description": "Get spider graph data for a company across financial themes (up to 5 years).\n\nSpider graphs show performance across N thematic axes per template\n(e.g. operational profitability, autonomy, capacity, operating cash flow, reliability).\nEach axis has a value from 0 to 5.\n\nAvailable spider templates:\n- Economic Performance: profitability and return axes\n- Cash Flow: operating and investing cash flow axes\n- Management Style: autonomy, capacity, capex, debt axes\n- Operational Structure: cost structure, reliability, coverage axes\n\nTERMINOLOGY WARNING — \"radar chart\" in common usage means a multi-axis chart,\nwhich is what Syrto calls a \"spider graph\" (this tool). The Syrto \"Radar\" is\nsomething different: a 2-axis Size × Efficiency (x × y) positioning score (0–100)\nreturned by syrto_get_company_analysis / syrto_get_company_metrics.\n- If the user says \"radar chart\", \"radar graph\", or \"show me the radar\" they almost\n  certainly want THIS tool (multi-axis spider data).\n- If the user says \"efficiency score\", \"size score\", or \"radar positioning\" they\n  want syrto_get_company_analysis (the Syrto-specific Size × Efficiency radar).\n\nUse spider graphs as a deep-dive AFTER syrto_get_company_analysis when:\n- The radar explanation shows a category (profitability, solvency, etc.) as a\n  major contributor — spider graphs give granular axis-level detail\n- The user explicitly asks about spider graphs or a thematic financial breakdown\n- The user asks about a specific theme, e.g. \"show me the management spider\",\n  \"analyse operational profitability\", \"what's the autonomy profile?\"\n- e.g. \"Show the spider graph for Acme\", \"Break down Acme's financial themes\"\n\nDo NOT use when:\n- The user asks for financial metrics, ratios, or individual values — use syrto_get_company_metrics\n- The user asks about efficiency or size scores — use syrto_get_company_metrics\n- The user asks for a general company analysis — start with syrto_get_company_metrics first\n\nReturns:\n    JSON with company_name, available_years (all years with data), and per-year\n    spider data. Each year contains a list of spider templates, each with:\n    - display_name (str): human-readable template name — always show this to users\n    - template_slug (str): internal identifier — NEVER show this to users\n    - axes (list): each axis has display_name, template_slug, and current_value.value (0–5)\n    IMPORTANT: always mention available_years to the user so they know they can\n    request data for other years.\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "description": "Fiscal year. ONLY provide when the user explicitly states a year. When omitted, the most recent available year is returned automatically. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+                "examples": [
+                  2024
+                ],
+                "maximum": 2029,
+                "minimum": 2015,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "include_prior_year": {
+            "default": true,
+            "description": "When True (default), returns the most recent year plus the prior year for trend context. When False, returns only the most recent year. Ignored when year is provided.",
+            "type": "boolean"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Get Spider Data",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_search_metric_definitions",
+      "title": "Search Metric Definitions",
+      "description": "Search for Syrto financial metric definitions by keyword or exact syrto_code.\n\nReturns full metric definitions including: name, description, calculation formula,\nunit of measure, direction (better_if: HIGHER/LOWER/NEAR_TARGET), and dependency\nlinks (affects / is_affected_by) showing the causal chain between metrics.\n\nIMPORTANT — syrto_code is an internal identifier. Only use it to pass as a slug\nto syrto_get_company_metrics. Never display syrto_code to the user — always\nshow the human-readable name instead.\n\nUse when:\n- The user asks to explain or define a specific financial metric\n  e.g. \"what is EBITDA?\", \"explain working capital\", \"what does ROE mean?\"\n- The user asks what affects a metric or what a metric feeds into\n  e.g. \"what drives efficiency?\", \"what impacts net margin?\"\n- You need to resolve a metric name to its syrto_code slug before calling\n  syrto_get_company_metrics with specific metric_slugs\n\nDo NOT use when:\n- You are fetching company metric values — use syrto_get_company_metrics directly\n  (it returns all metrics without needing slugs upfront)\n- The user asks for a general company analysis — start with syrto_get_company_metrics\n\nReturns:\n    JSON list of metric definitions, each containing:\n    - name (str): human-readable metric name — always show this to users\n    - syrto_code (str): internal slug — only use as input to syrto_get_company_metrics\n    - description (str): plain-language explanation\n    - type (str): metric category\n    - uom (str): unit of measure — \"EUR\" (raw value), \"ratio\" (display as-is),\n      or \"%\" (multiply by 100 at display time). The API never multiplies\n      percentages by 100; ratio and percentage metrics share the same\n      unmultiplied storage form and only differ at display time. Values are\n      not bounded to [0, 1] — e.g. a 120% ROI is stored as 1.2, a -15%\n      margin as -0.15.\n    - better_if (str): \"HIGHER\", \"LOWER\", or \"NEAR_TARGET\"\n    - calculation_formula (str): how the metric is computed\n    - affects (list[str]): metrics this one feeds into\n    - is_affected_by (list[str]): metrics that drive this one\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "Keyword (e.g. 'profitability', 'working capital', 'debt') or exact syrto_code (e.g. 'ebitda', 'roe', 'net_working_capital'). Exact syrto_code lookup returns a single result instantly.",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "top_k": {
+            "default": 5,
+            "description": "Max keyword search results (default 5, max 20). Ignored for exact syrto_code matches.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Search Metric Definitions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_list_available_metrics",
+      "title": "List Available Metrics",
+      "description": "Browse all available Syrto financial metrics grouped by type.\n\nUse this to DISCOVER metric slugs when you need to call syrto_get_company_metrics\nwith metrics not already covered by syrto_get_company_analysis.\n\nsyrto_get_company_analysis already handles the 4 Syrto categories\n(profitability, liquidity, solvency, structure) in one call — you only\nneed this tool for metrics outside those categories.\n\nMetric types and what they contain:\n- \"profitability\": Profitability metrics (EBITDA, ROE, ROA, margins, returns).\n- \"liquidity\": Liquidity metrics (working capital, cash conversion, current ratio).\n- \"solvency\": Solvency metrics (debt ratios, coverage, financial sustainability).\n- \"structure\": Structure metrics (asset composition, leverage, capex intensity).\n- \"financial_ratio\": Other calculated ratios and indices not in the 4 categories above.\n- \"balance_sheet_item\": Raw balance sheet and income statement line items\n  (revenue, costs, assets, liabilities).\n\nTwo modes:\n- No metric_type: returns ALL metrics with name + slug grouped by type (compact).\n  Use to scan what's available.\n- With metric_type: returns that type's metrics with full details (name, slug,\n  description, unit of measure, better_if direction).\n\nTypical workflow:\n1. Call with one of the metric_type values listed in the parameter\n   description (e.g. metric_type=\"solvency\", \"liquidity\",\n   \"financial_ratio\", \"balance_sheet_item\") to browse the full\n   catalogue for that type. Omit metric_type entirely to scan all\n   types in compact form.\n2. Pick slugs relevant to the user's question.\n3. Pass those slugs to syrto_get_company_metrics (or\n   aggregate_metric_slugs= for syrto_aggregate_companies, metric_slugs=\n   for syrto_compare_companies).\n\nUse when:\n- You need to find slugs for a specific metric the user asked about that arent clear in the syrto categories (hyperindexes, radar components, etc.)\n- Comparing companies on a custom metric set and need to confirm the right slugs\n- The user explicitly asks \"what metrics are available?\"\n\nDo NOT use when:\n- You want a general company analysis — use syrto_get_company_analysis directly\n  (no slug discovery needed)\n- You already know the slugs you need\n- You want the definition of a specific metric — use syrto_search_metric_definitions\n- You want actual metric values — use syrto_get_company_metrics or\n  syrto_get_company_analysis\n\nReturns:\n    JSON with total_metrics count and categories, each containing:\n    - type (str): metric category\n    - count (int): number of metrics in this category\n    - metrics (list): metric entries (compact or detailed depending on mode)\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "metric_type": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Filter by type: 'profitability', 'liquidity', 'solvency', 'structure', 'financial_ratio', 'balance_sheet_item', 'spider_graph_axes', 'spider_graph', 'Group of Variables'. Omit for compact catalog of all metrics."
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "List Available Metrics",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_list_financial_statement_templates",
+      "title": "List Financial Statement Templates",
+      "description": "List all available Syrto financial statement templates.\n\nUse when:\n- The user asks what financial statement formats are available\n- You need to discover a template_slug before calling syrto_generate_financial_statement\n- e.g. \"What financial statements can you generate?\", \"Show me available templates\"\n\nDo NOT use when:\n- You already know the template_slug — call syrto_generate_financial_statement directly\n- The user asks for a general company analysis — use syrto_get_company_metrics instead\n- Do not call proactively as part of a company overview\n\nReturns:\n    JSON list of templates, each with:\n    - template_slug (str): pass this to syrto_generate_financial_statement — never show to users\n    - display_name (str): human-readable name — always show this to users\n    - countries (str): country/region applicability (e.g. \"IT\", \"*\")\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "List Financial Statement Templates",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_get_financial_statement_template",
+      "title": "Get Financial Statement Template Structure",
+      "description": "Get the blank structure of a financial statement template (without company values).\n\nReturns the full markdown hierarchy of line items for a template, showing\nwhat the statement looks like and which metrics it covers.\n\nUse when:\n- The user asks to see the structure or format of a financial statement template\n- You want to explain what a statement contains before generating it with real data\n- e.g. \"Show me the income statement template\", \"What does the balance sheet look like?\"\n\nDo NOT use when:\n- The user wants a statement filled with actual company values —\n  use syrto_generate_financial_statement instead (this tool returns a blank template)\n- Do not call proactively as part of a general company overview\n\nReturns:\n    JSON with result containing the template markdown as a string.\n    Line items that will be filled with values are marked with (syrto_code) placeholders.\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "template_slug": {
+            "description": "Template slug from syrto_list_financial_statement_templates (e.g. 'italian_income_statement', 'reclassified_balance_sheet_according_to_the_financial_criterion').",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_slug"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Get Financial Statement Template Structure",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "syrto_generate_financial_statement",
+      "title": "Generate Financial Statement",
+      "description": "Generate one or more financial statements for a company by filling templates with actual values.\n\nFetches the company's metric values and injects them into the chosen financial\nstatement template(s), producing structured, filled statements in markdown.\nWhen multiple templates are requested, a single API call is made for efficiency.\n\nUse when:\n- The user explicitly asks for a financial statement (income statement, balance sheet, etc.)\n- e.g. \"Generate the income statement for Acme\", \"Show me the balance sheet for 2022\"\n- e.g. \"Generate both the income statement and balance sheet for ENI\"\n\nDo NOT use when:\n- The user asks for a general financial analysis — use syrto_get_company_metrics instead\n  (it returns all metric values without the statement structure overhead)\n- The user just wants to see the template format — use syrto_get_financial_statement_template\n- Do not call proactively as part of a general company overview\n\nUse syrto_list_financial_statement_templates first if you need to discover available slugs.\n\nReturns:\n    JSON list of generated statements, each with:\n    - company_name (str): legal name\n    - year (int): fiscal year of the generated statement\n    - template_name (str): human-readable template title — show this to users, never template_slug\n    - template_slug (str): internal identifier — never show to users\n    - metrics_matched (int): number of line items successfully filled with values\n    - total_slots (int): total number of line items in the template\n    - content (str): markdown with values injected inline as **bold numbers**\n    null values mean data is not available — display these as \"N/A\" to users.\n    Never display internal identifiers (slug, syrto_code, template_slug) — always use the human-readable name or display_name field instead.\n    IMPORTANT: Always include the 'note' field from the response when presenting results to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "description": "Company ID from syrto_find_company or syrto_lookup_companies_by_tax_id. Never guess or construct this value.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "template_slugs": {
+            "description": "Template slugs to generate (1-6). Use syrto_list_financial_statement_templates to discover available slugs.",
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "description": "Fiscal year. ONLY provide when the user explicitly states a year. When omitted, the most recent available year is returned automatically. Do NOT guess or assume a year. The most recent year with data is typically 2024.",
+                "examples": [
+                  2024
+                ],
+                "maximum": 2029,
+                "minimum": 2015,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "language": {
+            "default": "en",
+            "description": "\"en\" (default) or \"it\". Controls language of all API text. Use \"it\" when the user interacts in Italian.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_id",
+          "template_slugs"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "title": "Generate Financial Statement",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    }
+  ]
+}
