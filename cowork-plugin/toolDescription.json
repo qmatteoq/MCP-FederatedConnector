@@ -1,0 +1,125 @@
+{
+  "tools": [
+    {
+      "name": "search_customers",
+      "description": "Search customers by a free-text term. Matches against id, name, email, company, city, country, and status. Returns a JSON array of matching customers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Free-text term to search for. Leave empty to return all customers."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of results to return (default 20)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "fetch_customer",
+      "description": "Fetch a single customer by its exact id (for example, CUST-1001). Returns the customer as JSON, or an error message if not found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "description": "The exact customer id, e.g. CUST-1001."
+          }
+        },
+        "required": ["customerId"]
+      }
+    },
+    {
+      "name": "query_customers",
+      "description": "Query customers using optional structured filters. All filters are combined with AND. Returns a JSON array of matching customers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Filter by status (e.g. Active, Inactive, Suspended)."
+          },
+          "country": {
+            "type": "string",
+            "description": "Filter by country (case-insensitive exact match)."
+          },
+          "company": {
+            "type": "string",
+            "description": "Filter by company (case-insensitive substring match)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "count_customers",
+      "description": "Return the total number of customers and a breakdown of how many are in each status. Read-only summary that does not list individual records. Returns JSON with 'total' and 'byStatus'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "search_invoices",
+      "description": "Search invoices by a free-text term. Matches against id, customer id, status, and currency. Returns a JSON array of matching invoices.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Free-text term to search for. Leave empty to return all invoices."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of results to return (default 20)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "fetch_invoice",
+      "description": "Fetch a single invoice by its exact id (for example, INV-2001), including its line items and total. Returns JSON, or an error message if not found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "string",
+            "description": "The exact invoice id, e.g. INV-2001."
+          }
+        },
+        "required": ["invoiceId"]
+      }
+    },
+    {
+      "name": "query_invoices",
+      "description": "Query invoices using optional structured filters. All filters are combined with AND. Returns a JSON array of matching invoices.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "description": "Filter by the owning customer id, e.g. CUST-1001."
+          },
+          "status": {
+            "type": "string",
+            "description": "Filter by status (e.g. Paid, Open, Overdue)."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Filter by currency code (e.g. USD, EUR)."
+          },
+          "minTotal": {
+            "type": "number",
+            "description": "Only include invoices with a total greater than or equal to this amount."
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

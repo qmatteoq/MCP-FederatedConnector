@@ -1,0 +1,47 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.28/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.28",
+  "version": "1.0.0",
+  "id": "bd9d01b4-a780-4d10-859a-cca7a80322fe",
+  "developer": {
+    "name": "Matteo Pagani",
+    "websiteUrl": "https://www.microsoft.com",
+    "privacyUrl": "https://www.microsoft.com/privacy",
+    "termsOfUseUrl": "https://www.microsoft.com/legal"
+  },
+  "name": {
+    "short": "Customer Data Assistant",
+    "full": "Customer Data Assistant for Copilot Cowork"
+  },
+  "description": {
+    "short": "Look up customers and invoices via a custom MCP server.",
+    "full": "Adds a Cowork skill and a remote MCP connector that let Copilot Cowork search, filter, and fetch read-only customer and invoice data exposed by a custom Model Context Protocol server over Streamable HTTP, secured with Microsoft Entra ID."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#4361EE",
+  "agentSkills": [
+    { "folder": "./skills/customer-data-assistant" }
+  ],
+  "agentConnectors": [
+    {
+      "id": "mcp-data-server",
+      "displayName": "Customer Data MCP Server",
+      "description": "Read-only access to customer and invoice records exposed by a custom MCP server.",
+      "toolSource": {
+        "remoteMcpServer": {
+          "mcpServerUrl": "https://<your-mcp-server-url>/mcp",
+          "mcpToolDescription": {
+            "file": "toolDescription.json"
+          },
+          "authorization": {
+            "type": "OAuthPluginVault",
+            "referenceId": "<your-teams-developer-portal-reference-id>"
+          }
+        }
+      }
+    }
+  ]
+}

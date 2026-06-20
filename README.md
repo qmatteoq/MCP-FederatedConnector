@@ -4,6 +4,11 @@ A sample [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server
 **.NET 10 / C#** that exposes **read-only** access to fake customer and invoice data over the
 Streamable HTTP transport, protected with Microsoft Entra ID authentication.
 
+> 📝 **Blog post:** This repository accompanies the article
+> [From MCP server to Copilot data source: building a federated connector](https://www.developerscantina.com/p/mcp-federated-connector/),
+> which walks through securing this server with Microsoft Entra and registering it as a
+> federated Copilot Connector for Microsoft 365 Copilot.
+
 ## Tools
 
 All tools are marked `readOnly` — the server never mutates data.
@@ -35,6 +40,7 @@ Tools/CustomerTools.cs    search_customers / fetch_customer / query_customers / 
 Tools/InvoiceTools.cs     search_invoices / fetch_invoice / query_invoices
 Program.cs                Web host + MCP server registration (Streamable HTTP + Entra auth)
 appsettings.json          Microsoft Entra ID and MCP resource-metadata configuration
+cowork-plugin/            Microsoft 365 Copilot Cowork plugin that consumes this MCP server
 ```
 
 ## Build & run
@@ -119,6 +125,64 @@ Settings live in [appsettings.json](appsettings.json) and come from the Entra ap
 Select transport **Streamable HTTP**, set the URL to `http://localhost:5000/mcp`, and complete the
 OAuth sign-in when prompted. Inspector reads the resource metadata from the `401` challenge to drive
 the flow automatically.
+
+## Microsoft 365 Copilot Cowork plugin
+
+The [`cowork-plugin/`](cowork-plugin/) folder contains a **Microsoft 365 Copilot Cowork**
+plugin that consumes this same MCP server as a connector. It reuses the very same Entra
+client app registration and Teams Developer Portal OAuth registration created for the
+federated connector — the same authentication setup powers both surfaces.
+
+The plugin is a Microsoft 365 App Package (a `.zip` with all files at the root):
+
+```
+cowork-plugin/
+  manifest.json                              M365 Unified App Manifest (v1.28): skill + MCP connector
+  color.png                                  Full-color app icon (192x192)
+  outline.png                                Outline app icon (32x32)
+  toolDescription.json                       The MCP tools, matching the server's tools/list response
+  skills/customer-data-assistant/SKILL.md    Skill that routes requests to the connector's tools
+```
+
+The connector is declared under `agentConnectors` in `manifest.json`. Its
+`authorization` block uses `OAuthPluginVault` with a `referenceId` pointing at the OAuth
+client registration in the Teams Developer Portal:
+
+```json
+"agentConnectors": [
+  {
+    "id": "mcp-data-server",
+    "displayName": "Customer Data MCP Server",
+    "toolSource": {
+      "remoteMcpServer": {
+        "mcpServerUrl": "https://<your-mcp-server-url>/mcp",
+        "mcpToolDescription": { "file": "toolDescription.json" },
+        "authorization": {
+          "type": "OAuthPluginVault",
+          "referenceId": "<your-teams-developer-portal-reference-id>"
+        }
+      }
+    }
+  }
+]
+```
+
+> Replace `<your-mcp-server-url>` with the public URL of your MCP server (for example your
+> dev tunnel, including the `/mcp` path) and `<your-teams-developer-portal-reference-id>`
+> with the Reference ID generated when you registered the OAuth connection in the Teams
+> Developer Portal.
+
+### Packaging and deploying
+
+Zip the contents of `cowork-plugin/` (with the files at the **root** of the archive), then
+either:
+
+- **Test it for yourself** with the Microsoft 365 Agents Toolkit CLI:
+  `atk install --file-path <path-to>/cowork-plugin.zip --scope Personal`
+- **Publish it to the organization** by uploading the package through the Microsoft 365
+  Admin Center, the same way you publish a Teams app.
+
+Once installed, the plugin appears in **Cowork → Sources & Skills**.
 
 ## Sample data
 
